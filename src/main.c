@@ -109,12 +109,17 @@ int main(void){
   if((pad.Buttons&PSP_CTRL_START)&&!(old.Buttons&PSP_CTRL_START)){if(scene==0)scene=1;else if(scene==1)scene=4;else if(scene==4)scene=1;else{scene=1;reset();}}
   if(scene==0&&(pad.Buttons&PSP_CTRL_CROSS))scene=1;
   if(scene==1){
-   int ax=(int)pad.Lx-128;update(&fire,!!(pad.Buttons&PSP_CTRL_LEFT),!!(pad.Buttons&PSP_CTRL_RIGHT),!!(pad.Buttons&PSP_CTRL_CROSS),1);
-   update(&water,ax< -22,ax>22,!!(pad.Buttons&PSP_CTRL_CIRCLE),0);
-   if(hit(fire.x,fire.y,14,22,plate)||hit(water.x,water.y,14,22,plate))gate=1;
+   int ax=(int)pad.Lx-128;
+   /* Jump is edge-triggered: holding a button must not auto-hop on landing. */
+   int fireJump=(pad.Buttons&PSP_CTRL_CROSS)&&!(old.Buttons&PSP_CTRL_CROSS);
+   int waterJump=(pad.Buttons&PSP_CTRL_CIRCLE)&&!(old.Buttons&PSP_CTRL_CIRCLE);
+   update(&fire,!!(pad.Buttons&PSP_CTRL_LEFT),!!(pad.Buttons&PSP_CTRL_RIGHT),fireJump,1);
+   update(&water,ax< -22,ax>22,waterJump,0);
+   /* The cooperation plate requires both characters to stand on it together. */
+   if(hit(fire.x,fire.y,14,22,plate)&&hit(water.x,water.y,14,22,plate))gate=1;
    for(int i=0;i<NG;i++)if(!ds[i].taken){float dx=fire.x+7-ds[i].x,dy=fire.y+10-ds[i].y,ex=water.x+7-ds[i].x,ey=water.y+10-ds[i].y;if(dx*dx+dy*dy<225||ex*ex+ey*ey<225){ds[i].taken=1;gems++;}}
    if(!fire.alive||!water.alive)scene=2;
-   if(fire.x>442&&water.x>442&&gate)scene=3;
+   if(gate&&hit(fire.x,fire.y,14,22,(R){438,218,34,32})&&hit(water.x,water.y,14,22,(R){438,218,34,32}))scene=3;
   }
   if(scene==4&&(pad.Buttons&PSP_CTRL_CROSS)&&!(old.Buttons&PSP_CTRL_CROSS))scene=1;
   if((scene==2||scene==3)&&(pad.Buttons&PSP_CTRL_CROSS)&&!(old.Buttons&PSP_CTRL_CROSS)){scene=1;reset();}
