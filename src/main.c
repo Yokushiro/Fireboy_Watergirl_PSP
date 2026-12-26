@@ -16,7 +16,6 @@ typedef struct { float x,y,w,h; } R;
 typedef struct { float x,y,vx,vy; int ground,alive; } P;
 typedef struct { float x,y; int taken; } G;
 static unsigned int __attribute__((aligned(16))) list[262144];
-static unsigned short __attribute__((aligned(16))) fb0[BW*H],fb1[BW*H];
 static V __attribute__((aligned(16))) v[MAXV];
 static int n,scene=0,gems=0,gate=0;
 static SceCtrlData pad,old;
@@ -31,7 +30,7 @@ static unsigned int C(int r,int g,int b,int a){return (a<<24)|(b<<16)|(g<<8)|r;}
 static void vert(float x,float y,unsigned int c){if(n<MAXV){v[n].c=c;v[n].x=x;v[n].y=y;v[n++].z=0;}}
 static void rect(float x,float y,float w,float h,unsigned int c){vert(x,y,c);vert(x+w,y,c);vert(x+w,y+h,c);vert(x,y,c);vert(x+w,y+h,c);vert(x,y+h,c);}
 static void circle(float x,float y,float r,unsigned int c){int i;for(i=0;i<12;i++){float a=i*6.2831853f/12,b=(i+1)*6.2831853f/12;vert(x,y,c);vert(x+cosf(a)*r,y+sinf(a)*r,c);vert(x+cosf(b)*r,y+sinf(b)*r,c);}}
-static void flush(void){sceGuDrawArray(GU_TRIANGLES,GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,n,0,v);n=0;}
+static void flush(void){sceKernelDcacheWritebackRange(v,n*sizeof(V));sceGuDrawArray(GU_TRIANGLES,GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,n,0,v);n=0;}
 static int hit(float x,float y,float w,float h,R b){return x<b.x+b.w&&x+w>b.x&&y<b.y+b.h&&y+h>b.y;}
 static void reset(void){fire=(P){24,226,0,0,0,1};water=(P){48,226,0,0,0,1};gems=0;gate=0;for(int i=0;i<NG;i++)ds[i].taken=0;}
 static void update(P*p,int l,int r,int j,int f){
@@ -68,7 +67,7 @@ static void overlay(int mode){
  else {rect(190,105,125,5,C(93,232,157,255));rect(190,122,154,3,C(240,245,250,255));rect(190,138,112,3,C(240,245,250,255));}flush();
 }
 static void gu_init(void){
- sceGuInit();sceGuStart(GU_DIRECT,list);sceGuDrawBuffer(GU_PSM_5650,(void*)0,BW);sceGuDispBuffer(W,H,fb0,BW);sceGuDepthBuffer((void*)(BW*H*2),BW);
+ sceGuInit();sceGuStart(GU_DIRECT,list);sceGuDrawBuffer(GU_PSM_5650,(void*)0,BW);sceGuDispBuffer(W,H,(void*)0x88000,BW);sceGuDepthBuffer((void*)0x110000,BW);
  sceGuOffset(2048-W/2,2048-H/2);sceGuViewport(2048,2048,W,H);sceGuScissor(0,0,W,H);sceGuEnable(GU_SCISSOR_TEST);sceGuDisable(GU_DEPTH_TEST);sceGuDisable(GU_CULL_FACE);sceGuFinish();sceGuSync(0,0);sceDisplayWaitVblankStart();sceGuDisplay(GU_TRUE);
 }
 int main(void){
