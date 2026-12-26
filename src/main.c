@@ -46,13 +46,20 @@ static void loadTile(void){
 }
 static void texturedRect(float x,float y,float w,float h){
  if(!tileLoaded){rect(x,y,w,h,C(57,73,91,255));return;}
- typedef struct {float u,v;unsigned int c;float x,y,z;} TV;
- TV q[4]={{0,0,0xffffffff,x,y,0},{w,0,0xffffffff,x+w,y,0},{0,h,0xffffffff,x,y+h,0},{w,h,0xffffffff,x+w,y+h,0}};
- sceGuEnable(GU_TEXTURE_2D);sceGuTexMode(GU_PSM_8888,0,0,0);
- sceGuTexImage(0,32,32,32,forestTile);sceGuTexFunc(GU_TFX_REPLACE,GU_TCC_RGBA);
- sceGuTexFilter(GU_NEAREST,GU_NEAREST);sceGuTexWrap(GU_REPEAT,GU_REPEAT);
- sceKernelDcacheWritebackRange(q,sizeof(q));
- sceGuDrawArray(GU_TRIANGLE_STRIP,GU_TEXTURE_32BITF|GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,4,0,q);
+ /* Preserve painter order: submit pending solid geometry before the textured quad. */
+ if(n)flush();
+ tileVerts[0]=(TV){0,0,0xffffffff,x,y,0};
+ tileVerts[1]=(TV){w,0,0xffffffff,x+w,y,0};
+ tileVerts[2]=(TV){0,h,0xffffffff,x,y+h,0};
+ tileVerts[3]=(TV){w,h,0xffffffff,x+w,y+h,0};
+ sceGuEnable(GU_TEXTURE_2D);
+ sceGuTexMode(GU_PSM_8888,0,0,0);
+ sceGuTexImage(0,32,32,32,forestTile);
+ sceGuTexFunc(GU_TFX_REPLACE,GU_TCC_RGBA);
+ sceGuTexFilter(GU_NEAREST,GU_NEAREST);
+ sceGuTexWrap(GU_REPEAT,GU_REPEAT);
+ sceKernelDcacheWritebackRange(tileVerts,sizeof(tileVerts));
+ sceGuDrawArray(GU_TRIANGLE_STRIP,GU_TEXTURE_32BITF|GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,4,0,tileVerts);
  sceGuDisable(GU_TEXTURE_2D);
 }
 static int hit(float x,float y,float w,float h,R b){return x<b.x+b.w&&x+w>b.x&&y<b.y+b.h&&y+h>b.y;}
