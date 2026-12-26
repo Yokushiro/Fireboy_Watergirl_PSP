@@ -1,55 +1,43 @@
-name: Build PSP demo
-
+name: Build PSP game
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - "src/**"
-      - "assets/**"
-      - "Makefile"
-      - ".github/workflows/build-psp.yml"
-
+    paths: ["src/**", "assets/**", "Makefile", ".github/workflows/build-psp.yml"]
 permissions:
   contents: read
-
 jobs:
   build:
-    name: Compile EBOOT.PBP
+    name: Build EBOOT.PBP
     runs-on: ubuntu-latest
     container:
       image: pspdev/pspdev:latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Verify PSPDEV environment
+      - uses: actions/checkout@v4
+      - name: Verify PSPDEV
         run: |
           export PSPSDK="${PSPDEV}/psp/sdk"
-          echo "PSPDEV=$PSPDEV"
-          echo "PSPSDK=$PSPSDK"
           test -f "$PSPSDK/lib/build.mak"
           command -v psp-gcc
           command -v make
-      - name: Build
+      - name: Compile
         run: |
           export PSPSDK="${PSPDEV}/psp/sdk"
           make clean
           make
           test -s EBOOT.PBP
-      - name: Prepare Memory Stick package
+      - name: Package
         run: |
-          mkdir -p dist/PSP/GAME/FWDEMO
-          cp EBOOT.PBP dist/PSP/GAME/FWDEMO/EBOOT.PBP
-          cp assets/ICON0.PNG dist/PSP/GAME/FWDEMO/ICON0.PNG
+          mkdir -p dist/PSP/GAME/FWGAME
+          cp EBOOT.PBP dist/PSP/GAME/FWGAME/EBOOT.PBP
+          cp assets/ICON0.PNG dist/PSP/GAME/FWGAME/ICON0.PNG
           cp README.md dist/README.md
-          cd dist
-          zip -r ../FireboyWatergirl-PSP-Demo.zip PSP README.md
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+          tar -czf FireboyWatergirl-PSP.tar.gz -C dist PSP README.md
+      - uses: actions/upload-artifact@v4
         with:
-          name: FireboyWatergirl-PSP-Demo
+          name: FireboyWatergirl-PSP
           path: |
             EBOOT.PBP
-            FireboyWatergirl-PSP-Demo.zip
+            FireboyWatergirl-PSP.tar.gz
           if-no-files-found: error
           retention-days: 30

@@ -1,34 +1,7 @@
-# Состояние разработки
+# Development status
 
-## Текущая версия
-Ранняя техническая PSP-демка. Она проверяет базовую структуру homebrew-приложения, но не является портом игрового уровня.
+Implemented: PSP GU 480×272 rendering; two-player control; gravity and jumping; static platforms; elemental hazards; collectible diamonds; pressure plate, gate and exit; basic menu/result overlays; CI EBOOT packaging.
 
-## Реализовано
-- PSP module entry point.
-- Инициализация debug screen и контроллера.
-- Отдельное управление двумя игровыми объектами.
-- Простейшая горизонтальная кинематика, гравитация и прыжок.
-- Тестовое условие завершения сцены.
-- Makefile и GitHub Actions workflow для сборки EBOOT.
+Next: validate rendering in PPSSPP and on hardware; improve collision response; move level data to modules; add sprite animation/audio; reconstruct level progression from legally usable source data; add save data and settings.
 
-## Архитектура
-- Язык: C.
-- Платформа: Sony PSP.
-- SDK: PSPSDK / PSPDEV.
-- Ввод: `pspctrl`.
-- Отладочный вывод: `pspdebug`.
-- Синхронизация кадра: `sceDisplayWaitVblankStart`.
-
-## Ближайшие задачи
-1. Получить успешный EBOOT build в GitHub Actions.
-2. Запустить сборку в PPSSPP и зафиксировать совместимость.
-3. Заменить текстовый debug screen на PSP GU renderer.
-4. Подготовить систему спрайтов и атласов с учётом VRAM.
-5. Восстановить структуру и коллизии первого уровня.
-6. Добавить интерактивные объекты, жидкости и опасности.
-7. Добавить звук, экран выбора уровня и сохранения.
-
-## Принцип ведения проекта
-Каждый этап должен иметь проверяемый коммит, обновлённый CHANGELOG и ясное описание того, что действительно протестировано. Не объявляй функцию готовой до её реализации и проверки.
-
-Оригинальные игровые ресурсы не включаются в публичный репозиторий без подтверждения прав на распространение.
+SWF_ANALYSIS.txt identifies symbols including FireBoy, WaterGirl, LevelArray, deadWater, deadFire, DiamondSound and CreateMainMenu. The original SWF and extracted level tables are not currently in this repository. Current room is independently implemented and does not claim exact original level fidelity.
