@@ -24,11 +24,15 @@ jobs:
         uses: actions/checkout@v4
       - name: Verify PSPDEV environment
         run: |
+          export PSPSDK="${PSPDEV}/psp/sdk"
+          echo "PSPDEV=$PSPDEV"
           echo "PSPSDK=$PSPSDK"
+          test -f "$PSPSDK/lib/build.mak"
           command -v psp-gcc
           command -v make
       - name: Build
         run: |
+          export PSPSDK="${PSPDEV}/psp/sdk"
           make clean
           make
           test -s EBOOT.PBP
