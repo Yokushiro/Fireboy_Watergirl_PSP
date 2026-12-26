@@ -4,6 +4,7 @@
 #include <pspctrl.h>
 #include <pspge.h>
 #include <math.h>
+#include <stdio.h>
 
 PSP_MODULE_INFO("FireboyWatergirl",0,1,0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
@@ -16,6 +17,8 @@ typedef struct { float x,y,w,h; } R;
 typedef struct { float x,y,vx,vy; int ground,alive; } P;
 typedef struct { float x,y; int taken; } G;
 static unsigned int __attribute__((aligned(16))) list[262144];
+static unsigned int __attribute__((aligned(16))) forestTile[32*32];
+static int tileLoaded=0;
 static V __attribute__((aligned(16))) v[MAXV];
 static int n,scene=0,gems=0,gate=0;
 static SceCtrlData pad,old;
@@ -31,6 +34,24 @@ static void vert(float x,float y,unsigned int c){if(n<MAXV){v[n].c=c;v[n].x=x;v[
 static void rect(float x,float y,float w,float h,unsigned int c){vert(x,y,c);vert(x+w,y,c);vert(x+w,y+h,c);vert(x,y,c);vert(x+w,y+h,c);vert(x,y+h,c);}
 static void circle(float x,float y,float r,unsigned int c){int i;for(i=0;i<12;i++){float a=i*6.2831853f/12,b=(i+1)*6.2831853f/12;vert(x,y,c);vert(x+cosf(a)*r,y+sinf(a)*r,c);vert(x+cosf(b)*r,y+sinf(b)*r,c);}}
 static void flush(void){sceKernelDcacheWritebackRange(v,n*sizeof(V));sceGuDrawArray(GU_TRIANGLES,GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,n,0,v);n=0;}
+static void loadTile(void){
+ FILE *f=fopen("DATA/forest_tile.rgba","rb");
+ if(!f)return;
+ size_t got=fread(forestTile,1,sizeof(forestTile),f);fclose(f);
+ tileLoaded=(got==sizeof(forestTile));
+ if(tileLoaded)sceKernelDcacheWritebackRange(forestTile,sizeof(forestTile));
+}
+static void texturedRect(float x,float y,float w,float h){
+ if(!tileLoaded){rect(x,y,w,h,C(57,73,91,255));return;}
+ typedef struct {float u,v;unsigned int c;float x,y,z;} TV;
+ TV q[4]={{0,0,0xffffffff,x,y,0},{w,0,0xffffffff,x+w,y,0},{0,h,0xffffffff,x,y+h,0},{w,h,0xffffffff,x+w,y+h,0}};
+ sceGuEnable(GU_TEXTURE_2D);sceGuTexMode(GU_PSM_8888,0,0,0);
+ sceGuTexImage(0,32,32,32,forestTile);sceGuTexFunc(GU_TFX_REPLACE,GU_TCC_RGBA);
+ sceGuTexFilter(GU_NEAREST,GU_NEAREST);sceGuTexWrap(GU_REPEAT,GU_REPEAT);
+ sceKernelDcacheWritebackRange(q,sizeof(q));
+ sceGuDrawArray(GU_TRIANGLE_STRIP,GU_TEXTURE_32BITF|GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,4,0,q);
+ sceGuDisable(GU_TEXTURE_2D);
+}
 static int hit(float x,float y,float w,float h,R b){return x<b.x+b.w&&x+w>b.x&&y<b.y+b.h&&y+h>b.y;}
 static void reset(void){fire=(P){24,226,0,0,0,1};water=(P){48,226,0,0,0,1};gems=0;gate=0;for(int i=0;i<NG;i++)ds[i].taken=0;}
 static void update(P*p,int l,int r,int j,int f){
@@ -51,7 +72,7 @@ static void update(P*p,int l,int r,int j,int f){
 static void player(P*p,int f){if(!p->alive)return;unsigned int b=f?C(246,91,47,255):C(65,174,245,255),s=f?C(171,43,30,255):C(35,104,181,255);rect(p->x+2,p->y+8,10,13,b);rect(p->x+1,p->y+16,5,6,s);rect(p->x+8,p->y+16,5,6,s);circle(p->x+7,p->y+6,6.5f,b);circle(p->x+5,p->y+5,1,C(255,255,255,255));circle(p->x+9,p->y+5,1,C(255,255,255,255));}
 static void level(void){
  rect(0,0,W,H,C(17,28,48,255));rect(0,36,480,2,C(31,51,75,255));rect(18,42,58,66,C(23,39,62,255));rect(402,30,54,78,C(23,39,62,255));
- for(int i=0;i<NP;i++){R b=plats[i];rect(b.x,b.y,b.w,b.h,C(57,73,91,255));rect(b.x,b.y,b.w,2,C(112,139,158,255));}
+ for(int i=0;i<NP;i++){R b=plats[i];texturedRect(b.x,b.y,b.w,b.h);rect(b.x,b.y,b.w,2,C(112,139,158,255));}
  for(int i=0;i<2;i++){R b=pools[i];rect(b.x,b.y,b.w,b.h,C(31,130,220,255));rect(b.x+3,b.y+2,b.w-6,2,C(115,214,255,255));}
  rect(lava[0].x,lava[0].y,lava[0].w,lava[0].h,C(211,67,30,255));rect(plate.x,plate.y,plate.w,plate.h,gate?C(76,210,125,255):C(191,157,61,255));
  if(!gate)rect(door.x,door.y,door.w,door.h,C(193,190,173,255));
@@ -71,7 +92,7 @@ static void gu_init(void){
  sceGuOffset(2048-W/2,2048-H/2);sceGuViewport(2048,2048,W,H);sceGuScissor(0,0,W,H);sceGuEnable(GU_SCISSOR_TEST);sceGuDisable(GU_DEPTH_TEST);sceGuDisable(GU_CULL_FACE);sceGuFinish();sceGuSync(0,0);sceDisplayWaitVblankStart();sceGuDisplay(GU_TRUE);
 }
 int main(void){
- sceCtrlSetSamplingCycle(0);sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);gu_init();reset();
+ loadTile();sceCtrlSetSamplingCycle(0);sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);gu_init();reset();
  for(;;){
   sceCtrlReadBufferPositive(&pad,1);if(pad.Buttons&PSP_CTRL_SELECT)break;
   if((pad.Buttons&PSP_CTRL_START)&&!(old.Buttons&PSP_CTRL_START)){if(scene==0)scene=1;else{scene=1;reset();}}
