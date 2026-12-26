@@ -1,4 +1,5 @@
 name: Build PSP demo
+
 on:
   workflow_dispatch:
   push:
@@ -9,27 +10,38 @@ on:
       - "Makefile"
       - ".github/workflows/build-psp.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Compile EBOOT.PBP
     runs-on: ubuntu-latest
     container:
       image: pspdev/pspdev:latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Build EBOOT.PBP
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Verify PSPDEV environment
         run: |
-          echo "PSPDEV=$PSPDEV"
-          make clean || true
+          echo "PSPSDK=$PSPSDK"
+          command -v psp-gcc
+          command -v make
+      - name: Build
+        run: |
+          make clean
           make
           test -s EBOOT.PBP
-      - name: Package for Memory Stick
+      - name: Prepare Memory Stick package
         run: |
           mkdir -p dist/PSP/GAME/FWDEMO
           cp EBOOT.PBP dist/PSP/GAME/FWDEMO/EBOOT.PBP
           cp assets/ICON0.PNG dist/PSP/GAME/FWDEMO/ICON0.PNG
-          cp README_RU.md dist/README_RU.md
-          cd dist && zip -r ../FireboyWatergirl-PSP-Demo.zip .
-      - uses: actions/upload-artifact@v4
+          cp README.md dist/README.md
+          cd dist
+          zip -r ../FireboyWatergirl-PSP-Demo.zip PSP README.md
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
         with:
           name: FireboyWatergirl-PSP-Demo
           path: |
