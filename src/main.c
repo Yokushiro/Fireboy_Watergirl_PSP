@@ -19,6 +19,8 @@ typedef struct { float x,y; int taken; } G;
 static unsigned int __attribute__((aligned(16))) list[262144];
 static unsigned int __attribute__((aligned(16))) forestTile[32*32];
 static int tileLoaded=0;
+typedef struct { float u,v; unsigned int c; float x,y,z; } TV;
+static TV __attribute__((aligned(16))) tileVerts[4];
 static V __attribute__((aligned(16))) v[MAXV];
 static int n,scene=0,gems=0,gate=0;
 static SceCtrlData pad,old;
@@ -39,7 +41,7 @@ static void loadTile(void){
  if(!f)return;
  size_t got=fread(forestTile,1,sizeof(forestTile),f);fclose(f);
  /* The runtime texture is a fixed 32x32 RGBA8888 payload. Ignore any trailing bytes. */
- tileLoaded=(got==sizeof(forestTile));
+ tileLoaded=(got>=sizeof(forestTile));
  if(tileLoaded)sceKernelDcacheWritebackRange(forestTile,sizeof(forestTile));
 }
 static void texturedRect(float x,float y,float w,float h){
