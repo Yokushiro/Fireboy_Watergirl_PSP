@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "assets/**", "Makefile", ".github/workflows/build-psp.yml"]
+    paths: ["src/**", "assets/**", "DATA/**", "Makefile", ".github/workflows/build-psp.yml"]
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,8 @@ jobs:
           mkdir -p dist/PSP/GAME/FWGAME
           cp EBOOT.PBP dist/PSP/GAME/FWGAME/EBOOT.PBP
           cp assets/ICON0.PNG dist/PSP/GAME/FWGAME/ICON0.PNG
+          mkdir -p dist/PSP/GAME/FWGAME/DATA
+          cp DATA/forest_tile.rgba dist/PSP/GAME/FWGAME/DATA/forest_tile.rgba
           cp README.md dist/README.md
           tar -czf FireboyWatergirl-PSP.tar.gz -C dist PSP README.md
       - uses: actions/upload-artifact@v4
