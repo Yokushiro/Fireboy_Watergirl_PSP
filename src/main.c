@@ -38,6 +38,7 @@ static void loadTile(void){
  FILE *f=fopen("DATA/forest_tile.rgba","rb");
  if(!f)return;
  size_t got=fread(forestTile,1,sizeof(forestTile),f);fclose(f);
+ /* The runtime texture is a fixed 32x32 RGBA8888 payload. Ignore any trailing bytes. */
  tileLoaded=(got==sizeof(forestTile));
  if(tileLoaded)sceKernelDcacheWritebackRange(forestTile,sizeof(forestTile));
 }
@@ -84,6 +85,7 @@ static void overlay(int mode){
  rect(58,72,364,124,C(8,15,29,235));rect(58,72,364,3,C(84,157,205,255));
  rect(112,96,20,20,C(246,91,47,255));circle(139,106,11,C(65,174,245,255));
  if(mode==0){rect(190,104,154,5,C(240,245,250,255));rect(190,116,112,4,C(246,91,47,255));rect(190,137,154,3,C(164,184,204,255));rect(190,151,94,3,C(164,184,204,255));}
+ else if(mode==4){rect(190,104,154,5,C(240,245,250,255));rect(190,119,96,4,C(246,191,74,255));rect(190,139,154,3,C(164,184,204,255));rect(190,153,118,3,C(164,184,204,255));}
  else if(mode==2){rect(190,105,110,5,C(255,104,76,255));rect(190,122,154,3,C(240,245,250,255));rect(190,138,84,3,C(240,245,250,255));}
  else {rect(190,105,125,5,C(93,232,157,255));rect(190,122,154,3,C(240,245,250,255));rect(190,138,112,3,C(240,245,250,255));}flush();
 }
@@ -95,7 +97,7 @@ int main(void){
  loadTile();sceCtrlSetSamplingCycle(0);sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);gu_init();reset();
  for(;;){
   sceCtrlReadBufferPositive(&pad,1);if(pad.Buttons&PSP_CTRL_SELECT)break;
-  if((pad.Buttons&PSP_CTRL_START)&&!(old.Buttons&PSP_CTRL_START)){if(scene==0)scene=1;else{scene=1;reset();}}
+  if((pad.Buttons&PSP_CTRL_START)&&!(old.Buttons&PSP_CTRL_START)){if(scene==0)scene=1;else if(scene==1)scene=4;else if(scene==4)scene=1;else{scene=1;reset();}}
   if(scene==0&&(pad.Buttons&PSP_CTRL_CROSS))scene=1;
   if(scene==1){
    int ax=(int)pad.Lx-128;update(&fire,!!(pad.Buttons&PSP_CTRL_LEFT),!!(pad.Buttons&PSP_CTRL_RIGHT),!!(pad.Buttons&PSP_CTRL_CROSS),1);
@@ -105,9 +107,10 @@ int main(void){
    if(!fire.alive||!water.alive)scene=2;
    if(fire.x>442&&water.x>442&&gate)scene=3;
   }
+  if(scene==4&&(pad.Buttons&PSP_CTRL_CROSS)&&!(old.Buttons&PSP_CTRL_CROSS))scene=1;
   if((scene==2||scene==3)&&(pad.Buttons&PSP_CTRL_CROSS)&&!(old.Buttons&PSP_CTRL_CROSS)){scene=1;reset();}
   sceGuStart(GU_DIRECT,list);sceGuClearColor(C(17,28,48,255));sceGuClear(GU_COLOR_BUFFER_BIT);
-  level();if(scene==0)overlay(0);else if(scene==2)overlay(2);else if(scene==3)overlay(3);
+  level();if(scene==0)overlay(0);else if(scene==2)overlay(2);else if(scene==3)overlay(3);else if(scene==4)overlay(4);
   sceGuFinish();sceGuSync(0,0);sceDisplayWaitVblankStart();sceGuSwapBuffers();old=pad;
  }
  sceGuTerm();sceKernelExitGame();return 0;
