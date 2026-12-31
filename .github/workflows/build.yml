@@ -1,0 +1,29 @@
+name: Twin Relay PSP
+on:
+  push:
+    branches: [original-twin-relay]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: gcc -std=c99 -Wall -Wextra -Werror -O2 src/game.c tests/test.c -o /tmp/test && /tmp/test
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    container: pspdev/pspdev:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make
+      - run: |
+          mkdir -p package/PSP/GAME/TWINRELAY
+          cp EBOOT.PBP package/PSP/GAME/TWINRELAY/
+          cp README.md package/
+          test -s package/PSP/GAME/TWINRELAY/EBOOT.PBP
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TwinRelay-PSP
+          path: package/

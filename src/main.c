@@ -2,130 +2,142 @@
 #include <pspdisplay.h>
 #include <pspgu.h>
 #include <pspctrl.h>
+#include <pspaudio.h>
 #include <pspge.h>
-#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
-
-PSP_MODULE_INFO("FireboyWatergirl",0,1,0);
-PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
-#define W 480
-#define H 272
-#define BW 512
-#define MAXV 4096
-typedef struct { unsigned int c; float x,y,z; } V;
-typedef struct { float x,y,w,h; } R;
-typedef struct { float x,y,vx,vy; int ground,alive; } P;
-typedef struct { float x,y; int taken; } G;
+#include <string.h>
+#include "game.h"
+PSP_MODULE_INFO("Twin Relay",0,1,0);
+PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER|PSP_THREAD_ATTR_VFPU);
+#define SW 480
+#define SH 272
+#define RGB(r,g,b) (0xff000000u|((unsigned)(b)<<16)|((unsigned)(g)<<8)|(unsigned)(r))
 static unsigned int __attribute__((aligned(16))) list[262144];
-static unsigned int __attribute__((aligned(16))) forestTile[32*32];
-static int tileLoaded=0;
-typedef struct { float u,v; unsigned int c; float x,y,z; } TV;
-static TV __attribute__((aligned(16))) tileVerts[4];
-static V __attribute__((aligned(16))) v[MAXV];
-static int n,scene=0,gems=0,gate=0;
-static SceCtrlData pad,old;
-static P fire,water;
-static const R plats[]={{0,250,480,22},{0,205,112,12},{154,205,112,12},{310,205,170,12},{72,160,116,10},{232,160,112,10},{368,118,112,10},{0,118,76,10},{145,82,112,10},{286,82,92,10}};
-static const R pools[]={{112,238,42,12},{266,238,44,12}},lava[]={{188,238,42,12}};
-static const R plate={226,194,20,11},door={390,118,9,132};
-static G ds[]={{55,184,0},{181,139,0},{286,139,0},{418,96,0},{330,61,0},{92,139,0}};
-#define NP (sizeof(plats)/sizeof(plats[0]))
-#define NG (sizeof(ds)/sizeof(ds[0]))
-static unsigned int C(int r,int g,int b,int a){return (a<<24)|(b<<16)|(g<<8)|r;}
-static void vert(float x,float y,unsigned int c){if(n<MAXV){v[n].c=c;v[n].x=x;v[n].y=y;v[n++].z=0;}}
-static void rect(float x,float y,float w,float h,unsigned int c){vert(x,y,c);vert(x+w,y,c);vert(x+w,y+h,c);vert(x,y,c);vert(x+w,y+h,c);vert(x,y+h,c);}
-static void circle(float x,float y,float r,unsigned int c){int i;for(i=0;i<12;i++){float a=i*6.2831853f/12,b=(i+1)*6.2831853f/12;vert(x,y,c);vert(x+cosf(a)*r,y+sinf(a)*r,c);vert(x+cosf(b)*r,y+sinf(b)*r,c);}}
-static void flush(void){sceKernelDcacheWritebackRange(v,n*sizeof(V));sceGuDrawArray(GU_TRIANGLES,GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,n,0,v);n=0;}
-static void loadTile(void){
- FILE *f=fopen("DATA/forest_tile.rgba","rb");
- if(!f)return;
- size_t got=fread(forestTile,1,sizeof(forestTile),f);fclose(f);
- /* The runtime texture is a fixed 32x32 RGBA8888 payload. Ignore any trailing bytes. */
- tileLoaded=(got>=sizeof(forestTile));
- if(tileLoaded)sceKernelDcacheWritebackRange(forestTile,sizeof(forestTile));
+typedef struct { unsigned color; short x,y,z; } Vertex;
+static void rect(int x,int y,int w,int h,unsigned col){
+ if(w<=0||h<=0)return;
+ Vertex*v=sceGuGetMemory(2*sizeof *v);v[0]=(Vertex){col,x,y,0};v[1]=(Vertex){col,x+w,y+h,0};
+ sceGuDrawArray(GU_SPRITES,GU_COLOR_8888|GU_VERTEX_16BIT|GU_TRANSFORM_2D,2,0,v);
 }
-static void texturedRect(float x,float y,float w,float h){
- if(!tileLoaded){rect(x,y,w,h,C(57,73,91,255));return;}
- /* Preserve painter order: submit pending solid geometry before the textured quad. */
- if(n)flush();
- tileVerts[0]=(TV){0,0,0xffffffff,x,y,0};
- tileVerts[1]=(TV){w,0,0xffffffff,x+w,y,0};
- tileVerts[2]=(TV){0,h,0xffffffff,x,y+h,0};
- tileVerts[3]=(TV){w,h,0xffffffff,x+w,y+h,0};
- sceGuEnable(GU_TEXTURE_2D);
- sceGuTexMode(GU_PSM_8888,0,0,0);
- sceGuTexImage(0,32,32,32,forestTile);
- sceGuTexFunc(GU_TFX_REPLACE,GU_TCC_RGBA);
- sceGuTexFilter(GU_NEAREST,GU_NEAREST);
- sceGuTexWrap(GU_REPEAT,GU_REPEAT);
- sceKernelDcacheWritebackRange(tileVerts,sizeof(tileVerts));
- sceGuDrawArray(GU_TRIANGLE_STRIP,GU_TEXTURE_32BITF|GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,4,0,tileVerts);
- sceGuDisable(GU_TEXTURE_2D);
+static const unsigned char font[36][7]={
+ {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
+ {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}
+};
+static void label(int x,int y,const char*s,int scale,unsigned c){
+ for(;*s;s++,x+=6*scale){
+  int ch=*s;if(ch>='a'&&ch<='z')ch-=32;
+  if(ch=='-'){rect(x,y+3*scale,4*scale,scale,c);continue;}
+  if(ch==':'){rect(x+2*scale,y+2*scale,scale,scale,c);rect(x+2*scale,y+5*scale,scale,scale,c);continue;}
+  int k=ch>='A'&&ch<='Z'?ch-'A':ch>='0'&&ch<='9'?26+ch-'0':-1;if(k<0)continue;
+  for(int j=0;j<7;j++)for(int i=0;i<5;i++)if(font[k][j]&(16>>i))rect(x+i*scale,y+j*scale,scale,scale,c);
+ }
 }
-static int hit(float x,float y,float w,float h,R b){return x<b.x+b.w&&x+w>b.x&&y<b.y+b.h&&y+h>b.y;}
-static void reset(void){fire=(P){24,226,0,0,0,1};water=(P){48,226,0,0,0,1};gems=0;gate=0;for(int i=0;i<NG;i++)ds[i].taken=0;}
-static void update(P*p,int l,int r,int j,int f){
- float oy=p->y;if(!p->alive)return;
- if(l)p->vx=-2.25f;else if(r)p->vx=2.25f;else p->vx*=.72f;
- if(j&&p->ground){p->vy=-6.8f;p->ground=0;}
- p->vy+=.34f;if(p->vy>7.5f)p->vy=7.5f;p->x+=p->vx;
- if(p->x<0)p->x=0;if(p->x>466)p->x=466;
- for(int i=0;i<NP;i++)if(hit(p->x,p->y,14,22,plats[i])){if(p->vx>0)p->x=plats[i].x-14;else if(p->vx<0)p->x=plats[i].x+plats[i].w;}
- p->y+=p->vy;p->ground=0;
- if(p->vy>=0){for(int i=0;i<NP;i++){R b=plats[i];if(p->x+14>b.x&&p->x<b.x+b.w&&oy+22<=b.y+3&&p->y+22>=b.y){p->y=b.y-22;p->vy=0;p->ground=1;}}}
- else {for(int i=0;i<NP;i++){R b=plats[i];if(p->x+14>b.x&&p->x<b.x+b.w&&oy>=b.y+b.h-2&&p->y<=b.y+b.h){p->y=b.y+b.h;p->vy=0;}}}
- if(p->y>H+30)p->alive=0;
- for(int i=0;i<2;i++)if(hit(p->x,p->y,14,22,pools[i])&&f)p->alive=0;
- if(hit(p->x,p->y,14,22,lava[0])&&!f)p->alive=0;
- if(!gate&&hit(p->x,p->y,14,22,door)){if(p->vx>0)p->x=door.x-14;else if(p->vx<0)p->x=door.x+door.w;}
+static const unsigned pale=0xffe6f4f1, dim=0xff8a9ca3, amber=0xff48a3ef, teal=0xffb7e43b;
+static void center(int y,const char*s,int sz,unsigned c){label((SW-(int)strlen(s)*6*sz)/2,y,s,sz,c);}
+static void start_gu(void){
+ sceGuInit();sceGuStart(GU_DIRECT,list);
+ sceGuDrawBuffer(GU_PSM_8888,(void*)0,512);sceGuDispBuffer(SW,SH,(void*)0x88000,512);
+ sceGuOffset(2048-SW/2,2048-SH/2);sceGuViewport(2048,2048,SW,SH);sceGuScissor(0,0,SW,SH);
+ sceGuEnable(GU_SCISSOR_TEST);sceGuDisable(GU_DEPTH_TEST);sceGuDisable(GU_TEXTURE_2D);sceGuDisable(GU_CULL_FACE);
+ sceGuFinish();sceGuSync(0,0);sceDisplayWaitVblankStart();sceGuDisplay(GU_TRUE);
 }
-static void player(P*p,int f){if(!p->alive)return;unsigned int b=f?C(246,91,47,255):C(65,174,245,255),s=f?C(171,43,30,255):C(35,104,181,255);rect(p->x+2,p->y+8,10,13,b);rect(p->x+1,p->y+16,5,6,s);rect(p->x+8,p->y+16,5,6,s);circle(p->x+7,p->y+6,6.5f,b);circle(p->x+5,p->y+5,1,C(255,255,255,255));circle(p->x+9,p->y+5,1,C(255,255,255,255));}
-static void level(void){
- rect(0,0,W,H,C(17,28,48,255));rect(0,36,480,2,C(31,51,75,255));rect(18,42,58,66,C(23,39,62,255));rect(402,30,54,78,C(23,39,62,255));
- for(int i=0;i<NP;i++){R b=plats[i];texturedRect(b.x,b.y,b.w,b.h);rect(b.x,b.y,b.w,2,C(112,139,158,255));}
- for(int i=0;i<2;i++){R b=pools[i];rect(b.x,b.y,b.w,b.h,C(31,130,220,255));rect(b.x+3,b.y+2,b.w-6,2,C(115,214,255,255));}
- rect(lava[0].x,lava[0].y,lava[0].w,lava[0].h,C(211,67,30,255));rect(plate.x,plate.y,plate.w,plate.h,gate?C(76,210,125,255):C(191,157,61,255));
- if(!gate)rect(door.x,door.y,door.w,door.h,C(193,190,173,255));
- rect(444,218,25,32,C(64,154,103,255));rect(449,224,15,20,C(143,232,169,255));
- for(int i=0;i<NG;i++)if(!ds[i].taken){float x=ds[i].x,y=ds[i].y;vert(x,y-6,C(80,239,231,255));vert(x+6,y,C(80,239,231,255));vert(x,y+6,C(80,239,231,255));vert(x,y-6,C(80,239,231,255));vert(x,y+6,C(80,239,231,255));vert(x-6,y,C(80,239,231,255));}
- player(&fire,1);player(&water,0);rect(12,10,110,5,C(47,65,88,255));for(int i=0;i<gems;i++)rect(130+i*9,10,5,5,C(80,239,231,255));flush();
+static void backdrop(void){
+ for(int x=0;x<480;x+=40){rect(x,26,38,240,RGB(14,24,36));rect(x+38,26,2,240,RGB(27,42,54));}
+ for(int y=40;y<260;y+=40){rect(0,y,480,1,RGB(28,40,52));}
 }
-static void overlay(int mode){
- rect(58,72,364,124,C(8,15,29,235));rect(58,72,364,3,C(84,157,205,255));
- rect(112,96,20,20,C(246,91,47,255));circle(139,106,11,C(65,174,245,255));
- if(mode==0){rect(190,104,154,5,C(240,245,250,255));rect(190,116,112,4,C(246,91,47,255));rect(190,137,154,3,C(164,184,204,255));rect(190,151,94,3,C(164,184,204,255));}
- else if(mode==4){rect(190,104,154,5,C(240,245,250,255));rect(190,119,96,4,C(246,191,74,255));rect(190,139,154,3,C(164,184,204,255));rect(190,153,118,3,C(164,184,204,255));}
- else if(mode==2){rect(190,105,110,5,C(255,104,76,255));rect(190,122,154,3,C(240,245,250,255));rect(190,138,84,3,C(240,245,250,255));}
- else {rect(190,105,125,5,C(93,232,157,255));rect(190,122,154,3,C(240,245,250,255));rect(190,138,112,3,C(240,245,250,255));}flush();
+static void bot(int i,int x,int y,int tick){
+ unsigned c=i?teal:amber;unsigned shadow=RGB(7,15,24);x+=2;y+=2;
+ if(i==0){rect(x,y+4,16,12,shadow);rect(x+1,y+3,14,12,c);rect(x+3,y+1,10,4,RGB(246,208,120));rect(x+3,y+6,10,4,shadow);rect(x+5,y+7,2,2,pale);rect(x+9,y+7,2,2,pale);rect(x+1,y+15,5,2,c);rect(x+10,y+15,5,2,c);}
+ else{rect(x+5,y,6,2,c);rect(x+7,y-1,2,3,pale);rect(x+2,y+3,12,12,c);rect(x+4,y+5,8,5,shadow);rect(x+5,y+6,6,2,pale);rect(x+1,y+15,14,2,shadow);rect(x+4+tick%3,y+15,7,2,c);}
 }
-static void gu_init(void){
- sceGuInit();sceGuStart(GU_DIRECT,list);sceGuDrawBuffer(GU_PSM_5650,(void*)0,BW);sceGuDispBuffer(W,H,(void*)0x88000,BW);sceGuDepthBuffer((void*)0x110000,BW);
- sceGuOffset(2048-W/2,2048-H/2);sceGuViewport(2048,2048,W,H);sceGuScissor(0,0,W,H);sceGuEnable(GU_SCISSOR_TEST);sceGuDisable(GU_DEPTH_TEST);sceGuDisable(GU_CULL_FACE);sceGuFinish();sceGuSync(0,0);sceDisplayWaitVblankStart();sceGuDisplay(GU_TRUE);
+static void draw_game(Game*g,Level*l,int level,int frame){
+ backdrop();
+ for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+  int xx=x*20,yy=26+y*20;
+  if(l->tiles[y][x]=='#'){rect(xx,yy,20,20,RGB(43,57,70));rect(xx,yy,20,3,RGB(77,102,118));rect(xx+3,yy+5,14,11,RGB(51,69,82));rect(xx+4,yy+6,2,2,RGB(119,143,148));}
+  if(l->tiles[y][x]=='*'&&!(g->cores&(x==l->plate?1u:2u))){rect(xx+8,yy+5,4,10,pale);rect(xx+5,yy+8,10,4,pale);}
+ }
+ int px=l->plate*20;rect(px,26+11*20-3,20,3,gate_open(g,l)?teal:amber);
+ int gx=l->gate*20;
+ if(!gate_open(g,l)){rect(gx+4,26,12,220,RGB(48,70,90));for(int y=26;y<246;y+=20)rect(gx+4,y,12,3,amber);}
+ else {rect(gx+4,26,12,5,teal);rect(gx+8,31,4,3,teal);}
+ int rx=l->relay*20;rect(rx+3,26+10*20+7,14,13,RGB(46,66,79));rect(rx+7,26+10*20+9,6,6,g->latched?teal:dim);
+ for(int i=0;i<2;i++){int x=l->exit[i]*20;unsigned c=i?teal:amber;rect(x+2,26+10*20,16,20,RGB(20,33,45));rect(x+2,26+10*20,2,20,c);rect(x+16,26+10*20,2,20,c);rect(x+2,26+10*20,16,2,c);}
+ if(!g->dead)for(int i=0;i<2;i++)bot(i,g->b[i].x*20,26+g->b[i].y*20,frame/6);
+ char s[48];snprintf(s,sizeof s,"%02d  %s",level+1,l->name);label(8,9,s,1,pale);
+ label(286,9,g->latched?"RELAY ON":"RELAY OFF",1,g->latched?teal:dim);
+ snprintf(s,sizeof s,"CORE %d-2",(g->cores&1?1:0)+(g->cores&2?1:0));label(418,9,s,1,pale);
+}
+static short __attribute__((aligned(64))) tones[4][1024];
+static int chan=-1;
+static void init_sound(void){
+ chan=sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL,1024,PSP_AUDIO_FORMAT_MONO);
+ for(int k=0;k<4;k++)for(int i=0;i<1024;i++){int period=(k==2?38:k==3?77:k==1?65:95);int v=((i%period)<period/2?1:-1)*((1024-i)*4);tones[k][i]=(short)v;}
+}
+static void beep(int k){if(chan>=0)sceAudioOutput(chan,0x5000,tones[k]);}
+static int exit_cb(int a,int b,void*c){(void)a;(void)b;(void)c;sceKernelExitGame();return 0;}
+static int callback_thread(SceSize args,void*arg){(void)args;(void)arg;int cb=sceKernelCreateCallback("Exit",exit_cb,0);sceKernelRegisterExitCallback(cb);sceKernelSleepThreadCB();return 0;}
+enum{MENU,PLAY,PAUSE,FAIL,COMPLETE,FINISH};
+static void overlay(const char *title,const char *detail){
+ rect(32,74,416,124,RGB(9,17,27));rect(32,74,416,3,teal);center(88,title,3,pale);center(143,detail,1,dim);
 }
 int main(void){
- loadTile();sceCtrlSetSamplingCycle(0);sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);gu_init();reset();
+ int tid=sceKernelCreateThread("ExitThread",callback_thread,0x11,0x1000,0,0);if(tid>=0)sceKernelStartThread(tid,0,0);
+ sceCtrlSetSamplingCycle(0);sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);start_gu();init_sound();
+ const char*save="twinrelay.sav";int unlocked=save_read(save),level=0,state=MENU,frame=0,sub=0,save_error=0;
+ Level l;Game g;level_load(level,&l);game_reset(&g,&l);unsigned old=0,pending_a=0,pending_b=0;
  for(;;){
-  sceCtrlReadBufferPositive(&pad,1);if(pad.Buttons&PSP_CTRL_SELECT)break;
-  if((pad.Buttons&PSP_CTRL_START)&&!(old.Buttons&PSP_CTRL_START)){if(scene==0)scene=1;else if(scene==1)scene=4;else if(scene==4)scene=1;else{scene=1;reset();}}
-  if(scene==0&&(pad.Buttons&PSP_CTRL_CROSS))scene=1;
-  if(scene==1){
-   int ax=(int)pad.Lx-128;
-   /* Jump is edge-triggered: holding a button must not auto-hop on landing. */
-   int fireJump=(pad.Buttons&PSP_CTRL_CROSS)&&!(old.Buttons&PSP_CTRL_CROSS);
-   int waterJump=(pad.Buttons&PSP_CTRL_CIRCLE)&&!(old.Buttons&PSP_CTRL_CIRCLE);
-   update(&fire,!!(pad.Buttons&PSP_CTRL_LEFT),!!(pad.Buttons&PSP_CTRL_RIGHT),fireJump,1);
-   update(&water,ax< -22,ax>22,waterJump,0);
-   /* The cooperation plate requires both characters to stand on it together. */
-   if(hit(fire.x,fire.y,14,22,plate)&&hit(water.x,water.y,14,22,plate))gate=1;
-   for(int i=0;i<NG;i++)if(!ds[i].taken){float dx=fire.x+7-ds[i].x,dy=fire.y+10-ds[i].y,ex=water.x+7-ds[i].x,ey=water.y+10-ds[i].y;if(dx*dx+dy*dy<225||ex*ex+ey*ey<225){ds[i].taken=1;gems++;}}
-   if(!fire.alive||!water.alive)scene=2;
-   if(gate&&hit(fire.x,fire.y,14,22,(R){438,218,34,32})&&hit(water.x,water.y,14,22,(R){438,218,34,32}))scene=3;
+  SceCtrlData pad;sceCtrlReadBufferPositive(&pad,1);unsigned keys=pad.Buttons,pressed=keys&~old;old=keys;
+  if(pressed&PSP_CTRL_SELECT)break;
+  if(state==MENU){
+   if((pressed&PSP_CTRL_LEFT)&&level>0)level--;
+   if((pressed&PSP_CTRL_RIGHT)&&level<unlocked)level++;
+   if(pressed&(PSP_CTRL_START|PSP_CTRL_CROSS)){level_load(level,&l);game_reset(&g,&l);state=PLAY;sub=0;pending_a=pending_b=0;beep(0);}
+  } else if(state==PLAY){
+   if(pressed&PSP_CTRL_START){state=PAUSE;}
+   else{
+    if(pressed&PSP_CTRL_CROSS)pending_a=JUMP;
+    if(pressed&PSP_CTRL_CIRCLE)pending_b=JUMP;
+    if(++sub>=7){sub=0;unsigned a=pending_a,b=pending_b;pending_a=pending_b=0;
+     if(keys&PSP_CTRL_LEFT)a|=LEFT;if(keys&PSP_CTRL_RIGHT)a|=RIGHT;
+     if(pad.Lx<75||keys&PSP_CTRL_SQUARE)b|=LEFT;if(pad.Lx>180||keys&PSP_CTRL_TRIANGLE)b|=RIGHT;
+     // Holding jump permits repeated jumps; tap also works between ticks.
+     if(keys&PSP_CTRL_CROSS)a|=JUMP;if(keys&PSP_CTRL_CIRCLE)b|=JUMP;
+     int latch=g.latched;unsigned core=g.cores;game_step(&g,&l,a,b);
+     if(g.dead){state=FAIL;beep(3);}else if(g.won){if(level+1>unlocked&&level+1<LEVEL_COUNT){unlocked=level+1;save_error=!save_write(save,unlocked);}state=level==LEVEL_COUNT-1?FINISH:COMPLETE;beep(2);}
+     else if(latch!=g.latched||core!=g.cores)beep(1);
+    }
+   }
+  }else if(state==PAUSE){
+   if(pressed&PSP_CTRL_START)state=PLAY;
+   if(pressed&PSP_CTRL_TRIANGLE){state=MENU;}
+   if(pressed&PSP_CTRL_CROSS){game_reset(&g,&l);state=PLAY;sub=0;pending_a=pending_b=0;}
+  }else if(state==FAIL){
+   if(pressed&(PSP_CTRL_START|PSP_CTRL_CROSS)){game_reset(&g,&l);state=PLAY;sub=0;pending_a=pending_b=0;}
+   if(pressed&PSP_CTRL_TRIANGLE)state=MENU;
+  }else if(state==COMPLETE){
+   if(pressed&(PSP_CTRL_START|PSP_CTRL_CROSS)){level++;level_load(level,&l);game_reset(&g,&l);state=PLAY;sub=0;pending_a=pending_b=0;}
+   if(pressed&PSP_CTRL_TRIANGLE)state=MENU;
+  }else if(state==FINISH){if(pressed&(PSP_CTRL_START|PSP_CTRL_CROSS|PSP_CTRL_TRIANGLE))state=MENU;}
+  sceGuStart(GU_DIRECT,list);sceGuClearColor(RGB(9,17,27));sceGuClear(GU_COLOR_BUFFER_BIT);
+  if(state==MENU){
+   backdrop();rect(20,38,440,196,RGB(9,17,27));rect(20,38,440,3,teal);
+   center(51,"TWIN RELAY",5,pale);center(95,"TWO MACHINES - ONE SIGNAL",1,dim);
+   bot(0,206,113,frame/6);bot(1,258,113,frame/6);
+   char line[52];Level preview;level_load(level,&preview);snprintf(line,sizeof line,"%02d - %s",level+1,preview.name);center(142,line,2,amber);
+   snprintf(line,sizeof line,"UNLOCKED %d OF %d",unlocked+1,LEVEL_COUNT);center(165,line,1,dim);
+   center(182,"DPAD LEFT RIGHT - CHOOSE    START - PLAY",1,pale);
+   center(198,"ATLAS DPAD X    VOLT ANALOG O",1,pale);
+   center(212,"ATLAS HOLDS PLATE - VOLT LOCKS RELAY",1,teal);
+  }else{
+   draw_game(&g,&l,level,frame);
+   if(state==PAUSE)overlay("PAUSED","START RESUME - X RESTART - TRI MENU");
+   if(state==FAIL)overlay("SIGNAL LOST","X RETRY - TRI MENU");
+   if(state==COMPLETE)overlay("RELAY COMPLETE",save_error?"SAVE FAILED - X NEXT - TRI MENU":"X NEXT - TRI MENU");
+   if(state==FINISH)overlay("CAMPAIGN COMPLETE","ALL 12 RELAYS ONLINE - X MENU");
   }
-  if(scene==4&&(pad.Buttons&PSP_CTRL_CROSS)&&!(old.Buttons&PSP_CTRL_CROSS))scene=1;
-  if((scene==2||scene==3)&&(pad.Buttons&PSP_CTRL_CROSS)&&!(old.Buttons&PSP_CTRL_CROSS)){scene=1;reset();}
-  sceGuStart(GU_DIRECT,list);sceGuClearColor(C(17,28,48,255));sceGuClear(GU_COLOR_BUFFER_BIT);
-  level();if(scene==0)overlay(0);else if(scene==2)overlay(2);else if(scene==3)overlay(3);else if(scene==4)overlay(4);
-  sceGuFinish();sceGuSync(0,0);sceDisplayWaitVblankStart();sceGuSwapBuffers();old=pad;
+  sceGuFinish();sceGuSync(0,0);sceDisplayWaitVblankStart();sceGuSwapBuffers();frame++;
  }
- sceGuTerm();sceKernelExitGame();return 0;
+ if(chan>=0)sceAudioChRelease(chan);sceGuTerm();sceKernelExitGame();return 0;
 }

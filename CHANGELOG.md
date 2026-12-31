@@ -1,1 +1,0 @@
-# Changelog\n\n## Native gameplay foundation\n- Replaced text debug demo with PSP GU rendering at 480×272.\n- Added playable two-character room, platforms, hazards, gems, pressure plate, gate and exit.\n- Added basic menu/result overlays.\n- CI packaging now uses tar instead of unavailable zip.\n- Full original levels, art, sound and saves remain in progress.\n

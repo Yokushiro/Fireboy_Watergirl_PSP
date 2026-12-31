@@ -1,11 +1,18 @@
-# Fireboy & Watergirl — PSP Homebrew Port
+# Twin Relay — PSP homebrew
 
-Native C game for Sony PSP and PPSSPP. Current build includes a PSP GU 480×272 renderer, two independently controlled characters, jumping, gravity, platforms, elemental hazards, diamonds, a pressure plate, gate, exit and basic game states.
+Самостоятельная игра-головоломка с двумя роботами Atlas и Volt. 12 компактных уровней, отдельные способности прыжка, механика удержания платформы и фиксации реле, коллекционные ядра, меню выбора уровня, пауза, перезапуск, сохранение открытых уровней. Оригинальные графика (геометрическая), интерфейс, уровни и эффекты; сторонние игровые ресурсы не используются. Музыкального сопровождения пока нет.
 
-This is a playable original test room with placeholder geometry, not yet a full reconstruction of every original Flash level, animation or sound.
+## Управление
+- Atlas: крестовина влево/вправо, X — прыжок.
+- Volt: аналоговый стик влево/вправо (или квадрат/треугольник), круг — прыжок.
+- Start — пауза, Select — выход. В паузе X — перезапуск, треугольник — меню.
+- Atlas удерживает оранжевую контактную пластину, Volt активирует реле за дверью. После этого оба должны дойти до своих выходов.
+- Прогресс хранится в twinrelay.sav рядом с EBOOT.PBP.
 
-Controls: Fireboy = D-pad + Cross; Watergirl = analog stick + Circle; Start begins/restarts; Select exits. Install to PSP/GAME/FWGAME/EBOOT.PBP.
+## Установка
+Распакуйте артефакт в корень карты памяти: PSP/GAME/TWINRELAY/EBOOT.PBP. Запускайте через меню «Игра — Memory Stick» на PSP с поддержкой homebrew, либо в PPSSPP.
 
-Build with PSPDEV/PSPSDK: export PSPSDK="$PSPDEV/psp/sdk"; make clean; make.
-
-Unofficial fan-made homebrew. Original game names, characters and assets belong to their respective owners.
+## Сборка и тестирование
+PSPDEV/PSPSDK: make. GitHub Actions компилирует EBOOT.PBP и упаковывает его в артефакт.
+На ПК: gcc -std=c99 -Wall -Wextra -Werror -O2 src/game.c tests/test.c -o test && ./test.
+Автоматический поиск пути проверяет проходимость всех 12 уровней, тесты проверяют падение и сохранение. Это не заменяет тест на реальном PSP или PPSSPP; до него сборка считается предварительной.
